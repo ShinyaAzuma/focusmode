@@ -44,7 +44,7 @@ targets:
       properties:
         com.apple.developer.system-extension.install: true
         # Developer ID で書き出すとき、Xcode が *-systemextension に置き換える
-        com.apple.developer.networkextension:
+        com.apple.developer.networking.networkextension:
           - content-filter-provider
           - dns-proxy
         com.apple.security.application-groups:
@@ -84,7 +84,7 @@ targets:
         # Network Extension のプロバイダはサンドボックス内で動かす。DNS の転送に外向きの通信が必要
         com.apple.security.app-sandbox: true
         com.apple.security.network.client: true
-        com.apple.developer.networkextension:
+        com.apple.developer.networking.networkextension:
           - content-filter-provider
           - dns-proxy
         com.apple.security.application-groups:
