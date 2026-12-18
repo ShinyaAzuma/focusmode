@@ -1,0 +1,25 @@
+# macOS
+.DS_Store
+
+# Xcode（project.yml から XcodeGen で生成する）
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+DerivedData/
+build/
+App/Info.plist
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+
+# 署名情報（Team ID など個人ごとの設定）
+Config/Local.xcconfig
+*.p12
+*.mobileprovision
+*.provisionprofile
+
+# 環境変数
+.env
+.env.*
