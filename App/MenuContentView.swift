@@ -8,6 +8,12 @@ struct MenuContentView: View {
 
     @Environment(\.openWindow) private var openWindow
     @State private var errorMessage: String?
+    /// ロックして始めるか
+    @State private var lockEnabled = false
+    /// 好きな長さで始めるときの分数
+    @State private var customMinutes = 90
+    /// ロックして始める前の確認中の時間（秒）
+    @State private var pendingLockDuration: TimeInterval?
 
     /// 選べる集中時間です。nil は「止めるまで」。
     private static let durations: [(label: String, seconds: TimeInterval?)] = [
@@ -16,6 +22,7 @@ struct MenuContentView: View {
         ("2 時間", 2 * 60 * 60),
         ("止めるまで", nil),
     ]
+    private static let maxCustomMinutes = Int(FocusSessionState.maxLockedDuration / 60)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -57,38 +64,104 @@ struct MenuContentView: View {
     @ViewBuilder
     private var status: some View {
         if controller.isFocusing {
-            VStack(alignment: .leading, spacing: 8) {
-                Label("集中中", systemImage: "eye.slash.fill")
-                    .font(.headline)
-                if let remaining = controller.remaining {
-                    Text("残り \(Duration.seconds(remaining.rounded(.up)).formatted(.time(pattern: .hourMinuteSecond)))")
-                        .monospacedDigit()
-                } else {
-                    Text("止めるまで続きます")
+            focusingStatus
+        } else if let pendingLockDuration {
+            lockConfirmation(duration: pendingLockDuration)
+        } else {
+            idleStatus
+        }
+    }
+
+    private var focusingStatus: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(
+                controller.isLocked ? "集中中（ロック中）" : "集中中",
+                systemImage: controller.isLocked ? "lock.fill" : "eye.slash.fill"
+            )
+            .font(.headline)
+            if let remaining = controller.remaining {
+                Text("残り \(Duration.seconds(remaining.rounded(.up)).formatted(.time(pattern: .hourMinuteSecond)))")
+                    .monospacedDigit()
+            } else {
+                Text("止めるまで続きます")
+            }
+            if controller.isLocked {
+                if let endsAt = controller.sessionState.session?.endsAt {
+                    Text("\(endsAt.formatted(date: .omitted, time: .shortened)) まで止められません")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
+            } else {
                 Button("集中をやめる") {
                     perform { try controller.stopFocus() }
                 }
                 .disabled(!controller.canStopFocus)
             }
-        } else {
-            VStack(alignment: .leading, spacing: 8) {
-                Label("集中していません", systemImage: "eye")
-                    .font(.headline)
-                HStack {
-                    ForEach(Self.durations, id: \.label) { option in
-                        Button(option.label) {
-                            perform { try controller.startFocus(duration: option.seconds) }
-                        }
+        }
+    }
+
+    private var idleStatus: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("集中していません", systemImage: "eye")
+                .font(.headline)
+
+            Toggle("ロックする（終了時刻まで止められない）", isOn: $lockEnabled)
+                .toggleStyle(.checkbox)
+
+            HStack {
+                ForEach(Self.durations, id: \.label) { option in
+                    Button(option.label) {
+                        start(duration: option.seconds)
                     }
-                }
-                .disabled(controller.blocklist.rules.isEmpty)
-                if controller.blocklist.rules.isEmpty {
-                    Text("先にブロックリストにサイトを追加してください")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    // ロックには終了時刻が必要
+                    .disabled(lockEnabled && option.seconds == nil)
                 }
             }
+
+            HStack {
+                Stepper("\(customMinutes) 分", value: $customMinutes, in: 5...Self.maxCustomMinutes, step: 5)
+                    .monospacedDigit()
+                Button("この時間で始める") {
+                    start(duration: TimeInterval(customMinutes * 60))
+                }
+            }
+
+            if controller.blocklist.rules.isEmpty {
+                Text("先にブロックリストにサイトを追加してください")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .disabled(controller.blocklist.rules.isEmpty)
+    }
+
+    /// ロックは取り消せないため、始める前に確認する
+    private func lockConfirmation(duration: TimeInterval) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("ロックして始めますか？", systemImage: "lock.fill")
+                .font(.headline)
+            Text("\(Duration.seconds(duration).formatted(.units(allowed: [.hours, .minutes], width: .wide))) のあいだ、集中をやめることもルールを削除することもできません。")
+                .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("ロックして始める") {
+                    pendingLockDuration = nil
+                    perform { try controller.startFocus(duration: duration, locked: true) }
+                }
+                .keyboardShortcut(.defaultAction)
+                Button("やめる") {
+                    pendingLockDuration = nil
+                }
+                .keyboardShortcut(.cancelAction)
+            }
+        }
+    }
+
+    private func start(duration: TimeInterval?) {
+        if lockEnabled, let duration {
+            pendingLockDuration = duration
+        } else {
+            perform { try controller.startFocus(duration: duration) }
         }
     }
 
