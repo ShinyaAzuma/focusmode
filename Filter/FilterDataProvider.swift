@@ -14,6 +14,7 @@ import os
 final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     private let logger = Logger(subsystem: FocusCore.filterExtensionBundleIdentifier, category: "filter")
     private var configurationObservation: NSKeyValueObservation?
+    private let lockStore = LockStore()
 
     // MARK: - 開始・停止
 
@@ -100,19 +101,28 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
 
     /// アプリが保存した設定を読み込みます。
     ///
-    /// 設定が壊れている・新しすぎる形式のときは、直前に読めた設定を使い続けます。
-    /// 一度も読めていなければ、何もブロックしません。
+    /// - ロック中は ``LockEnforcer`` を通し、ブロックをゆるめる変更（停止・短縮・ルールの削除）を無視します。
+    /// - 設定が壊れている・新しすぎる形式のときは、直前に読めた設定を使い続けます。
+    /// - 設定がなければ空の設定として扱います（ロック中ならロックした内容で守ります）。
     private func reloadPolicy() {
+        let incoming: FilterConfig
         do {
-            let config = try FilterConfig(vendorConfiguration: filterConfiguration.vendorConfiguration)
-            SharedPolicy.current = config.makePolicy()
-            logger.info("設定を読み込みました（ルール \(config.rules.count, privacy: .public) 件、集中中: \(config.session != nil, privacy: .public)）")
+            incoming = try FilterConfig(vendorConfiguration: filterConfiguration.vendorConfiguration)
         } catch .missing {
-            SharedPolicy.current = nil
-            logger.info("設定がないため、何もブロックしません")
+            incoming = FilterConfig(rules: [], session: nil)
         } catch {
             logger.error("設定を読み込めないため、直前の設定を使い続けます: \(String(describing: error), privacy: .public)")
+            return
         }
+
+        let result = LockEnforcer.enforce(incoming, lock: lockStore.load(), at: Date())
+        lockStore.save(result.lock)
+        if result.config != incoming {
+            logger.notice("ロック中のため、ブロックをゆるめる変更を無視しました")
+        }
+
+        SharedPolicy.current = result.config.makePolicy()
+        logger.info("設定を読み込みました（ルール \(result.config.rules.count, privacy: .public) 件、集中中: \(result.config.session != nil, privacy: .public)、ロック: \(result.lock != nil, privacy: .public)）")
     }
 
     // MARK: - NetworkExtension の型からの変換

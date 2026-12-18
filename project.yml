@@ -79,6 +79,9 @@ targets:
     entitlements:
       path: Filter/FocusModeFilter.entitlements
       properties:
+        # Network Extension のプロバイダはサンドボックス内で動かす。DNS の転送に外向きの通信が必要
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
         com.apple.developer.networkextension:
           - content-filter-provider
           - dns-proxy

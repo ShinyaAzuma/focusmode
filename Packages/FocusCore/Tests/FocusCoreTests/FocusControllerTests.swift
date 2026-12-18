@@ -138,6 +138,23 @@ struct FocusControllerTests {
         #expect(store.stored?.session == nil)
     }
 
+    @Test("ロックして始めると、終了時刻まで止められず、時間切れで解ける")
+    func lockedFocus() throws {
+        let controller = makeController()
+        try controller.addRule("youtube.com")
+        try controller.startFocus(duration: 1500, locked: true)
+
+        #expect(controller.isLocked)
+        #expect(!controller.canStopFocus)
+        #expect(throws: FocusSessionError.locked) { try controller.stopFocus() }
+        #expect(store.stored?.session?.isLocked == true)
+        #expect(controller.filterConfig.session?.isLocked == true)
+
+        clock.now = t0 + 1500
+        #expect(!controller.isLocked)
+        try controller.removeRule(try DomainRule("youtube.com"))
+    }
+
     @Test("時間が過ぎると集中していない状態になる")
     func expires() throws {
         let controller = makeController()
