@@ -4,4 +4,9 @@
 
 CODE_SIGN_STYLE = Automatic
 
+// リリース用の手動署名で使うプロビジョニングプロファイル名です。
+// 普段の開発（自動署名）では空のままにします。scripts/release/build.sh が上書きします。
+FOCUSMODE_APP_PROFILE =
+FOCUSMODE_FILTER_PROFILE =
+
 #include? "Local.xcconfig"
