@@ -53,6 +53,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.shinyaazuma.focusmode
         PRODUCT_NAME: FocusMode
+        # リリースでは手動署名に切り替え、プロファイル名を外から渡す（Config/Base.xcconfig を参照）
+        PROVISIONING_PROFILE_SPECIFIER: $(FOCUSMODE_APP_PROFILE)
 
   # 通信フィルタ（NEFilterDataProvider）と DNS プロキシ（NEDNSProxyProvider）。同じプロセスで動く
   FocusModeFilter:
@@ -91,6 +93,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.shinyaazuma.focusmode.filter
         PRODUCT_NAME: io.github.shinyaazuma.focusmode.filter
+        PROVISIONING_PROFILE_SPECIFIER: $(FOCUSMODE_FILTER_PROFILE)
 
 schemes:
   FocusMode:

@@ -2,8 +2,20 @@
 
 有効にすると、指定した Web サイト（例: YouTube）を閲覧できなくする macOS 専用のオープンソースアプリです。
 
-> [!NOTE]
-> 開発中です。署名・公証済みの配布物はまだありません。試すには、ご自身の Apple Developer アカウントでビルドしてください。
+## インストール
+
+macOS 15 以降で動きます。[Releases](https://github.com/ShinyaAzuma/focusmode/releases) から DMG をダウンロードし、`FocusMode.app` を「アプリケーション」フォルダに入れてください。Homebrew でも入れられます。
+
+```sh
+brew tap shinyaazuma/focusmode https://github.com/ShinyaAzuma/focusmode
+brew install --cask focusmode
+```
+
+初回は、メニューバーの 👁 →「通信フィルタを有効にする」を押し、システム設定で機能拡張を許可してください（「通信フィルタを実機で試す」の手順 2〜4 と同じです）。
+
+### アンインストール
+
+Finder で `FocusMode.app` をゴミ箱に入れると、macOS が機能拡張も取り除きます。`brew uninstall --cask focusmode` だけでは機能拡張が残るため、先に Finder から削除してください。
 
 ## 仕組み
 
@@ -95,9 +107,43 @@ log stream --predicate 'subsystem == "io.github.shinyaazuma.focusmode.filter"' -
 ### テスト
 
 ```sh
-cd Packages/FocusCore
-swift test
+# ロジック（FocusCore）
+cd Packages/FocusCore && swift test
+
+# リリース用スクリプト
+scripts/tests/run.sh
 ```
+
+## リリース
+
+`v1.2.3` 形式のタグを push すると、GitHub Actions（`.github/workflows/release.yml`）が次を行います。
+
+1. Developer ID で署名してアーカイブし、配布用に書き出す（Network Extension の entitlement が `*-systemextension` になっていることを確かめる）
+2. アプリを公証し、DMG を作って署名・公証する
+3. GitHub Release を作り、DMG を添付する
+4. `Casks/focusmode.rb` を新しいバージョンに更新する PR を作る
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+### 事前の準備
+
+リポジトリの Settings → Environments に `release` 環境を作り、次のシークレットを登録します。承認者を設定すると、公開前に人の確認を挟めます。
+
+| シークレット | 内容 |
+|---|---|
+| `TEAM_ID` | Apple Developer の Team ID |
+| `DEVELOPER_ID_P12_BASE64` | Developer ID Application 証明書（秘密鍵つき .p12）を `base64` したもの |
+| `DEVELOPER_ID_P12_PASSWORD` | .p12 のパスワード |
+| `APP_PROFILE_BASE64` | `io.github.shinyaazuma.focusmode` 用の Developer ID プロビジョニングプロファイルを `base64` したもの |
+| `FILTER_PROFILE_BASE64` | `io.github.shinyaazuma.focusmode.filter` 用の Developer ID プロビジョニングプロファイルを `base64` したもの |
+| `ASC_KEY_ID` / `ASC_ISSUER_ID` | 公証に使う App Store Connect API キーの ID と Issuer ID |
+| `ASC_KEY_P8_BASE64` | App Store Connect API キー（.p8）を `base64` したもの |
+
+- 2 つの App ID には Network Extensions（Content Filter・DNS Proxy）を、アプリの App ID には System Extension も有効にしてください。App Group は Team ID で始まる形式（`<Team ID>.io.github.shinyaazuma.focusmode`）のため、macOS ではポータルでの登録は不要です
+- cask を更新する PR を作るため、Settings → Actions → General の「Allow GitHub Actions to create and approve pull requests」を有効にしてください
 
 ## ライセンス
 
