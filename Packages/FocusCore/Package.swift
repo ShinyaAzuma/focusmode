@@ -9,6 +9,10 @@ let package = Package(
     ],
     targets: [
         .target(name: "FocusCore"),
-        .testTarget(name: "FocusCoreTests", dependencies: ["FocusCore"]),
+        .testTarget(
+            name: "FocusCoreTests",
+            dependencies: ["FocusCore"],
+            resources: [.copy("Fixtures")]
+        ),
     ]
 )
