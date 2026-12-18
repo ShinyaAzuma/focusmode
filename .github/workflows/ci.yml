@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: FocusCore のテスト
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift のバージョン
+        run: swift --version
+      - name: swift test
+        working-directory: Packages/FocusCore
+        run: swift test
+
+  build:
+    name: アプリのビルド（署名なし）
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: XcodeGen のインストール
+        run: brew install xcodegen
+      - name: Xcode プロジェクトの生成
+        run: xcodegen generate
+      - name: ビルド
+        run: |
+          xcodebuild \
+            -project FocusMode.xcodeproj \
+            -scheme FocusMode \
+            -configuration Debug \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build

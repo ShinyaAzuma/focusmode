@@ -1,0 +1,7 @@
+// 全ターゲット共通のビルド設定です。
+// 署名に使う Team ID は個人ごとに異なるため、リポジトリには含めません。
+// Config/Local.xcconfig.example を Config/Local.xcconfig にコピーして設定してください。
+
+CODE_SIGN_STYLE = Automatic
+
+#include? "Local.xcconfig"

@@ -1,0 +1,48 @@
+name: FocusMode
+
+options:
+  bundleIdPrefix: io.github.shinyaazuma
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+packages:
+  FocusCore:
+    path: Packages/FocusCore
+
+targets:
+  FocusMode:
+    type: application
+    platform: macOS
+    sources:
+      - App
+    dependencies:
+      - package: FocusCore
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: focusmode
+        LSUIElement: true
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.shinyaazuma.focusmode
+        PRODUCT_NAME: FocusMode
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: NO
+
+schemes:
+  FocusMode:
+    build:
+      targets:
+        FocusMode: all

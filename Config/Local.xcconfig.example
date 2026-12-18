@@ -1,0 +1,4 @@
+// このファイルを Config/Local.xcconfig にコピーし、自分の Apple Developer Team ID を設定してください。
+// Config/Local.xcconfig は .gitignore 済みのため、コミットされません。
+
+DEVELOPMENT_TEAM = YOUR_TEAM_ID
