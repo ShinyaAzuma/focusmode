@@ -3,7 +3,7 @@ name: FocusMode
 options:
   bundleIdPrefix: io.github.shinyaazuma
   deploymentTarget:
-    macOS: "14.0"
+    macOS: "15.0"
   createIntermediateGroups: true
 
 configFiles:
@@ -43,9 +43,10 @@ targets:
       path: App/FocusMode.entitlements
       properties:
         com.apple.developer.system-extension.install: true
-        # Developer ID で書き出すとき、Xcode が content-filter-provider-systemextension に置き換える
+        # Developer ID で書き出すとき、Xcode が *-systemextension に置き換える
         com.apple.developer.networkextension:
           - content-filter-provider
+          - dns-proxy
         com.apple.security.application-groups:
           - $(TeamIdentifierPrefix)io.github.shinyaazuma.focusmode
     settings:
@@ -53,7 +54,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.shinyaazuma.focusmode
         PRODUCT_NAME: FocusMode
 
-  # 通信フィルタ本体（NEFilterDataProvider）
+  # 通信フィルタ（NEFilterDataProvider）と DNS プロキシ（NEDNSProxyProvider）。同じプロセスで動く
   FocusModeFilter:
     type: system-extension
     platform: macOS
@@ -74,11 +75,13 @@ targets:
           NEMachServiceName: $(TeamIdentifierPrefix)io.github.shinyaazuma.focusmode.filter
           NEProviderClasses:
             com.apple.networkextension.filter-data: $(PRODUCT_MODULE_NAME).FilterDataProvider
+            com.apple.networkextension.dns-proxy: $(PRODUCT_MODULE_NAME).DNSProxyProvider
     entitlements:
       path: Filter/FocusModeFilter.entitlements
       properties:
         com.apple.developer.networkextension:
           - content-filter-provider
+          - dns-proxy
         com.apple.security.application-groups:
           - $(TeamIdentifierPrefix)io.github.shinyaazuma.focusmode
     settings:
