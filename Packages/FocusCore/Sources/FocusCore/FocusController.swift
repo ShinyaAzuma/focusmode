@@ -1,6 +1,12 @@
 import Foundation
 import Observation
 
+/// 設定の変更を受け取る通信フィルタ側の窓口です。アプリでは NEFilterManager に保存する実装を渡します。
+@MainActor
+public protocol FilterConfigSink: AnyObject {
+    func apply(_ config: FilterConfig)
+}
+
 /// メニューバーアプリの状態と操作をまとめたものです。
 ///
 /// 画面（SwiftUI）はこのクラスを表示・操作するだけにして、判断はすべてここで行います。
@@ -12,11 +18,15 @@ public final class FocusController {
     public private(set) var sessionState: FocusSessionState
 
     @ObservationIgnored private let store: SettingsStore
+    @ObservationIgnored private let filter: FilterConfigSink?
     @ObservationIgnored private let now: () -> Date
 
-    /// - Parameter now: 現在時刻を返す関数です。テストでは任意の時刻を返すものに差し替えます。
-    public init(store: SettingsStore, now: @escaping () -> Date = Date.init) {
+    /// - Parameters:
+    ///   - filter: 設定が変わるたびに最新の設定を渡す先です。
+    ///   - now: 現在時刻を返す関数です。テストでは任意の時刻を返すものに差し替えます。
+    public init(store: SettingsStore, filter: FilterConfigSink? = nil, now: @escaping () -> Date = Date.init) {
         self.store = store
+        self.filter = filter
         self.now = now
         let settings = store.load()
         blocklist = Blocklist(patterns: settings?.patterns ?? [])
@@ -85,7 +95,13 @@ public final class FocusController {
 
     // MARK: - 保存
 
+    /// 現在の設定を通信フィルタに渡します。拡張を有効にした直後などに呼びます。
+    public func syncFilter() {
+        filter?.apply(filterConfig)
+    }
+
     private func save() {
         store.save(FocusSettings(patterns: blocklist.patterns, session: sessionState.session))
+        syncFilter()
     }
 }

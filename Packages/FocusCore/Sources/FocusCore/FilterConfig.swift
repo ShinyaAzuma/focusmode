@@ -100,9 +100,13 @@ public struct FilterPolicy: Sendable {
         self.session = session
     }
 
+    /// 集中中かを返します。集中していなければ、どの通信もブロックしません。
+    public func isActive(at now: Date) -> Bool {
+        session?.isActive(at: now) ?? false
+    }
+
     /// 集中中で、かつホスト名がルールに一致すればブロックします。
     public func shouldBlock(host: String, at now: Date) -> Bool {
-        guard let session, session.isActive(at: now) else { return false }
-        return matcher.matches(host: host)
+        isActive(at: now) && matcher.matches(host: host)
     }
 }

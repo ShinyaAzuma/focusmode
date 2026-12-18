@@ -20,6 +20,16 @@ final class InMemorySettingsStore: SettingsStore {
     }
 }
 
+/// テスト用の、受け取った設定を記録する通信フィルタです。
+@MainActor
+final class RecordingFilterSink: FilterConfigSink {
+    private(set) var applied: [FilterConfig] = []
+
+    func apply(_ config: FilterConfig) {
+        applied.append(config)
+    }
+}
+
 /// テスト用の、手で進める時計です。
 @MainActor
 final class ManualClock {
@@ -135,6 +145,28 @@ struct FocusControllerTests {
         clock.now = t0 + 1500
         #expect(!controller.isFocusing)
         #expect(controller.remaining == nil)
+    }
+
+    @Test("設定を変えるたびに、通信フィルタへ最新の設定を渡す")
+    func pushesToFilter() throws {
+        let sink = RecordingFilterSink()
+        let clock = clock
+        let controller = FocusController(store: store, filter: sink, now: { clock.now })
+
+        try controller.addRule("youtube.com")
+        try controller.startFocus(duration: 1500)
+        try controller.stopFocus()
+        #expect(sink.applied.count == 3)
+        #expect(sink.applied[1].session != nil)
+        #expect(sink.applied[2].session == nil)
+
+        // 失敗した操作では渡さない
+        #expect(throws: BlocklistError.self) { try controller.addRule("com") }
+        #expect(sink.applied.count == 3)
+
+        // 明示的に同期できる（拡張を有効にした直後など）
+        controller.syncFilter()
+        #expect(sink.applied.last == controller.filterConfig)
     }
 
     @Test("通信フィルタに渡す設定に、ブロックリストとセッションが入る")

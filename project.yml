@@ -15,12 +15,15 @@ settings:
     SWIFT_VERSION: "6.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+    ENABLE_HARDENED_RUNTIME: YES
+    GENERATE_INFOPLIST_FILE: NO
 
 packages:
   FocusCore:
     path: Packages/FocusCore
 
 targets:
+  # メニューバー常駐アプリ。通信フィルタ（System Extension）を同梱し、有効化と設定の受け渡しを行う
   FocusMode:
     type: application
     platform: macOS
@@ -28,18 +31,60 @@ targets:
       - App
     dependencies:
       - package: FocusCore
+      - target: FocusModeFilter
+        embed: true
     info:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: focusmode
         LSUIElement: true
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+    entitlements:
+      path: App/FocusMode.entitlements
+      properties:
+        com.apple.developer.system-extension.install: true
+        # Developer ID で書き出すとき、Xcode が content-filter-provider-systemextension に置き換える
+        com.apple.developer.networkextension:
+          - content-filter-provider
+        com.apple.security.application-groups:
+          - $(TeamIdentifierPrefix)io.github.shinyaazuma.focusmode
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.shinyaazuma.focusmode
         PRODUCT_NAME: FocusMode
-        ENABLE_HARDENED_RUNTIME: YES
-        GENERATE_INFOPLIST_FILE: NO
+
+  # 通信フィルタ本体（NEFilterDataProvider）
+  FocusModeFilter:
+    type: system-extension
+    platform: macOS
+    sources:
+      - Filter
+    dependencies:
+      - package: FocusCore
+    info:
+      path: Filter/Info.plist
+      properties:
+        CFBundleDisplayName: focusmode フィルタ
+        # System Extension は SYSX（製品タイプから決まる）
+        CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSSystemExtensionUsageDescription: 集中中に、ブロックリストに登録したサイトへの通信を止めるために使います。
+        NetworkExtension:
+          # App Group の識別子で始める必要がある
+          NEMachServiceName: $(TeamIdentifierPrefix)io.github.shinyaazuma.focusmode.filter
+          NEProviderClasses:
+            com.apple.networkextension.filter-data: $(PRODUCT_MODULE_NAME).FilterDataProvider
+    entitlements:
+      path: Filter/FocusModeFilter.entitlements
+      properties:
+        com.apple.developer.networkextension:
+          - content-filter-provider
+        com.apple.security.application-groups:
+          - $(TeamIdentifierPrefix)io.github.shinyaazuma.focusmode
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.shinyaazuma.focusmode.filter
+        PRODUCT_NAME: io.github.shinyaazuma.focusmode.filter
 
 schemes:
   FocusMode:

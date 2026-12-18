@@ -23,3 +23,8 @@ Config/Local.xcconfig
 # 環境変数
 .env
 .env.*
+
+# XcodeGen が project.yml から生成する
+App/FocusMode.entitlements
+Filter/Info.plist
+Filter/FocusModeFilter.entitlements
