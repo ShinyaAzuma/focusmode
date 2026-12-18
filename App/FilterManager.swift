@@ -9,7 +9,8 @@ import SystemExtensions
 ///
 /// 1. `OSSystemExtensionRequest` で拡張をインストールする（初回はシステム設定での許可が必要）
 /// 2. `NEFilterManager` にフィルタの設定を保存して有効にする（初回は許可のダイアログが出る）
-/// 3. 以降は設定が変わるたびに `vendorConfiguration` を保存し、拡張に伝える
+/// 3. `NEDNSProxyManager` に DNS プロキシの設定を保存して有効にする（初回は許可のダイアログが出る）
+/// 4. 以降は設定が変わるたびに `vendorConfiguration` を保存し、拡張に伝える
 @MainActor
 @Observable
 final class FilterManager: FilterConfigSink {
@@ -31,13 +32,11 @@ final class FilterManager: FilterConfigSink {
     @ObservationIgnored private var saveTask: Task<Void, Never>?
 
     init() {
-        NotificationCenter.default.addObserver(
-            forName: .NEFilterConfigurationDidChange,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.refreshStatus()
+        for name in [Notification.Name.NEFilterConfigurationDidChange, .NEDNSProxyConfigurationDidChange] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.refreshStatus()
+                }
             }
         }
     }
@@ -52,17 +51,23 @@ final class FilterManager: FilterConfigSink {
 
     // MARK: - 状態の確認
 
-    /// 保存済みのフィルタ設定から、有効かどうかを確認します。
+    /// 保存済みの設定から、通信フィルタと DNS プロキシが有効かどうかを確認します。
+    ///
+    /// どちらか一方でも無効なら「無効」とし、「有効にする」で両方を設定し直します。
     func refreshStatus() {
         Task {
-            let manager = NEFilterManager.shared()
+            let filterManager = NEFilterManager.shared()
+            let dnsProxyManager = NEDNSProxyManager.shared()
             do {
-                try await manager.loadFromPreferences()
+                try await filterManager.loadFromPreferences()
+                try await dnsProxyManager.loadFromPreferences()
             } catch {
                 status = .failed("フィルタの設定を読み込めません: \(error.localizedDescription)")
                 return
             }
-            guard manager.providerConfiguration != nil, manager.isEnabled else {
+            let filterEnabled = filterManager.providerConfiguration != nil && filterManager.isEnabled
+            let dnsProxyEnabled = dnsProxyManager.providerProtocol != nil && dnsProxyManager.isEnabled
+            guard filterEnabled, dnsProxyEnabled else {
                 if status != .activating, status != .needsApproval {
                     status = .notEnabled
                 }
@@ -140,6 +145,9 @@ final class FilterManager: FilterConfigSink {
             }
 
             try await manager.saveToPreferences()
+            if enable {
+                try await enableDNSProxy()
+            }
             if manager.isEnabled {
                 status = .enabled
             }
@@ -147,6 +155,19 @@ final class FilterManager: FilterConfigSink {
             logger.error("フィルタの設定を保存できません: \(error.localizedDescription, privacy: .public)")
             status = .failed("フィルタの設定を保存できません: \(error.localizedDescription)")
         }
+    }
+
+    /// DNS プロキシを有効にします。判定は拡張のプロセス内で通信フィルタと共有するため、設定は渡しません。
+    private func enableDNSProxy() async throws {
+        let manager = NEDNSProxyManager.shared()
+        try await manager.loadFromPreferences()
+        let providerProtocol = NEDNSProxyProviderProtocol()
+        providerProtocol.providerBundleIdentifier = FocusCore.filterExtensionBundleIdentifier
+        manager.providerProtocol = providerProtocol
+        manager.localizedDescription = "focusmode"
+        manager.isEnabled = true
+        try await manager.saveToPreferences()
+        logger.info("DNS プロキシを有効にしました")
     }
 
     private static func message(for error: Error) -> String {

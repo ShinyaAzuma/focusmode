@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "FocusCore",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v15)],
     products: [
         .library(name: "FocusCore", targets: ["FocusCore"]),
     ],
