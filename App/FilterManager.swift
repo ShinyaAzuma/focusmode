@@ -77,6 +77,7 @@ final class FilterManager: FilterConfigSink {
             status = .enabled
             if !wasEnabled {
                 save(enable: false)
+                updateInstalledExtension()
             }
         }
     }
@@ -88,6 +89,38 @@ final class FilterManager: FilterConfigSink {
         status = .activating
         let delegate = ActivationDelegate { [weak self] result in
             self?.handleActivation(result)
+        }
+        activationDelegate = delegate
+
+        let request = OSSystemExtensionRequest.activationRequest(
+            forExtensionWithIdentifier: FocusCore.filterExtensionBundleIdentifier,
+            queue: .main
+        )
+        request.delegate = delegate
+        OSSystemExtensionManager.shared.submitRequest(request)
+    }
+
+    /// すでに有効な拡張を、アプリに同梱している版に置き換えます。
+    ///
+    /// アプリを更新しても、動いている拡張は自動では置き換わりません。
+    /// 同じ版なら何も起きず、新しい版なら置き換わります。ロックの状態は拡張のコンテナにあるため失われません。
+    private func updateInstalledExtension() {
+        guard activationDelegate == nil else { return }
+        let logger = logger
+        let delegate = ActivationDelegate { [weak self] result in
+            switch result {
+            case .needsUserApproval:
+                // リクエストはまだ終わっていないため、delegate は持ったままにする
+                logger.info("拡張の置き換えには、システム設定での許可が必要です")
+                return
+            case .completed:
+                logger.info("同梱している拡張に置き換えました")
+            case .willCompleteAfterReboot:
+                logger.info("拡張の置き換えは、Mac の再起動後に完了します")
+            case let .failed(error):
+                logger.error("拡張を置き換えられません: \(error.localizedDescription, privacy: .public)")
+            }
+            self?.activationDelegate = nil
         }
         activationDelegate = delegate
 
