@@ -84,11 +84,35 @@ struct DNSResponseTests {
         // QR=1, opcode=0, AA=0, TC=0, RD=1（問い合わせから引き継ぐ） / RA=1, RCODE=3
         #expect(response[2] == 0x81)
         #expect(response[3] == 0x83)
-        // QDCOUNT=1, ANCOUNT=0, NSCOUNT=0, ARCOUNT=0
-        #expect(Array(response[4..<12]) == [0, 1, 0, 0, 0, 0, 0, 0])
+        // QDCOUNT=1, ANCOUNT=0, NSCOUNT=1（SOA）, ARCOUNT=0
+        #expect(Array(response[4..<12]) == [0, 1, 0, 0, 0, 1, 0, 0])
         // 質問部分はそのまま返し、EDNS の追加レコードは付けない
         let question = Array(dnsQuery("www.youtube.com", type: 1)[12...])
-        #expect(Array(response[12...]) == question)
+        #expect(Array(response[12..<(12 + question.count)]) == question)
+    }
+
+    @Test("権威セクションに、否定の答えを短く覚えさせる SOA を付ける")
+    func soaInAuthority() throws {
+        let request = dnsQuery("www.youtube.com", type: 28)
+        let query = try #require(DNSQuery(request))
+        let response = query.nxdomainResponse()
+        let soa = Array(response[request.count...])
+
+        let ttl: [UInt8] = [0, 0, 0, 5]
+        let expected: [UInt8] =
+            [0xC0, 0x0C]          // 名前: 質問の名前を指す圧縮ポインタ
+            + [0x00, 0x06]        // TYPE=SOA
+            + [0x00, 0x01]        // CLASS=IN
+            + ttl                 // TTL=5 秒
+            + [0x00, 24]          // RDLENGTH
+            + [0xC0, 0x0C]        // MNAME
+            + [0xC0, 0x0C]        // RNAME
+            + [0, 0, 0, 1]        // SERIAL
+            + [0, 0, 0, 60]       // REFRESH
+            + [0, 0, 0, 60]       // RETRY
+            + [0, 0, 0, 60]       // EXPIRE
+            + ttl                 // MINIMUM=5 秒（否定の答えを覚える時間, RFC 2308）
+        #expect(soa == expected)
     }
 
     @Test("RD が立っていなければ、応答でも立てない")

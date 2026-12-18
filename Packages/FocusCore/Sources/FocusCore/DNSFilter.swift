@@ -53,19 +53,46 @@ public struct DNSQuery: Equatable, Sendable {
         headerAndQuestion = Array(bytes[0..<offset])
     }
 
+    /// 否定の答え（NXDOMAIN）をリゾルバに覚えさせる秒数です。
+    ///
+    /// SOA を付けないと、macOS の mDNSResponder は否定の結果を長く引きずり、
+    /// セッションを止めてもしばらく名前を解決できなくなります。
+    static let negativeTTL: UInt32 = 5
+
     /// この問い合わせに対する NXDOMAIN（名前が存在しない）応答を組み立てます。
     ///
-    /// 質問部分はそのまま返し、回答・権威・追加レコードは付けません。
-    /// SOA を付けないため、リゾルバはこの応答を長くキャッシュしません（RFC 2308）。
+    /// 質問部分はそのまま返し、権威セクションに SOA を 1 件付けます。
+    /// SOA の TTL と MINIMUM を短くして、否定の答えがすぐ消えるようにします（RFC 2308）。
     public func nxdomainResponse() -> [UInt8] {
         let recursionDesired = flags & 0x0100
         let responseFlags: UInt16 = 0x8000 | recursionDesired | 0x0080 | 0x0003
         var response = headerAndQuestion
         response[2] = UInt8(responseFlags >> 8)
         response[3] = UInt8(responseFlags & 0xFF)
-        // QDCOUNT=1、ANCOUNT・NSCOUNT・ARCOUNT=0
-        response.replaceSubrange(4..<12, with: [0, 1, 0, 0, 0, 0, 0, 0])
+        // QDCOUNT=1、ANCOUNT=0、NSCOUNT=1（SOA）、ARCOUNT=0
+        response.replaceSubrange(4..<12, with: [0, 1, 0, 0, 0, 1, 0, 0])
+        response += Self.negativeSOA()
         return response
+    }
+
+    /// 質問の名前を持ち主とする SOA レコードです。名前はすべて質問への圧縮ポインタで表します。
+    private static func negativeSOA() -> [UInt8] {
+        let questionName: [UInt8] = [0xC0, 0x0C]
+        func bytes(_ value: UInt32) -> [UInt8] {
+            [UInt8(value >> 24), UInt8(value >> 16 & 0xFF), UInt8(value >> 8 & 0xFF), UInt8(value & 0xFF)]
+        }
+        let rdata = questionName                // MNAME
+            + questionName                      // RNAME
+            + bytes(1)                          // SERIAL
+            + bytes(60)                         // REFRESH
+            + bytes(60)                         // RETRY
+            + bytes(60)                         // EXPIRE
+            + bytes(negativeTTL)                // MINIMUM
+        return questionName
+            + [0x00, 0x06, 0x00, 0x01]          // TYPE=SOA, CLASS=IN
+            + bytes(negativeTTL)
+            + [UInt8(rdata.count >> 8), UInt8(rdata.count & 0xFF)]
+            + rdata
     }
 }
 
