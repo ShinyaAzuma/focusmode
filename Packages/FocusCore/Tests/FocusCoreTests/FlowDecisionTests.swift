@@ -46,6 +46,16 @@ struct FlowDecisionTests {
         #expect(policy.decision(for: .init(hostname: nil, transport: .other, remotePort: nil), at: during) == .allow)
     }
 
+    @Test(
+        "DNS の通信は、引こうとしている名前が付いていてもブロックせずに通す",
+        arguments: [FlowTransport.udp, .tcp]
+    )
+    func dnsFlowIsNotBlocked(transport: FlowTransport) {
+        // macOS は名前解決の通信に、引こうとしている名前をホスト名として付けて渡す。
+        // ここで落とすと DNS プロキシに届かず、その通り道が止まったまま残る（ONE-104）
+        #expect(policy.decision(for: .init(hostname: "www.youtube.com", transport: transport, remotePort: 53), at: during) == .allow)
+    }
+
     @Test("ホスト名がわからない TCP は、送信データの先頭を覗いて判定する")
     func unknownHostTCP() {
         #expect(
