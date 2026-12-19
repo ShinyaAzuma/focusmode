@@ -44,14 +44,19 @@ extension FilterPolicy {
     public static let maxPeekBytes = 32 * 1024
 
     private static let quicPort = 443
+    private static let dnsPort = 53
 
     /// 新しい通信をどう扱うかを決めます。
     ///
+    /// - DNS（ポート 53）は判定せずに通します。名前解決の判定は DNS プロキシが行います。
+    ///   macOS は名前解決の通信に引こうとしている名前を付けて渡すため、ここで落とすと
+    ///   DNS プロキシに届かず、その通り道がセッション後も止まったまま残ります。
     /// - ホスト名がわかれば、ルールで判定します。
     /// - ホスト名がわからない UDP 443（QUIC）は落とします。ブラウザは TCP に切り替えるため、SNI で判定できるようになります。
     /// - ホスト名がわからない TCP は、送信データの先頭（ClientHello）を覗いて判定します。
     public func decision(for flow: FlowDescription, at now: Date) -> NewFlowDecision {
         guard isActive(at: now) else { return .allow }
+        if flow.remotePort == Self.dnsPort { return .allow }
 
         if let hostname = flow.hostname, !hostname.isEmpty {
             return shouldBlock(host: hostname, at: now) ? .drop : .allow
