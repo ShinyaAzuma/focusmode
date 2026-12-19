@@ -10,11 +10,18 @@ import os
 /// NetworkExtension の型との変換と、設定の読み込みだけを行います。
 ///
 /// 読み込んだ判定は ``SharedPolicy`` に置き、同じプロセスで動く DNS プロキシと共有します。
-/// 可変の状態は、開始・停止のときだけ触る `configurationObservation` のみです。
+/// 可変の状態は、開始・停止のときだけ触る `configurationObservation` と、
+/// ロックで守った `watchedFlows` のみです。
 final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
+    /// 見張っている通信で、次に状態を確かめるまでにまとめて通すバイト数です。
+    /// 集中が始まったときは `updateFlow` ですぐ切るため、大きくしても切るのが遅れることはありません。
+    private static let watchPassBytes = 1 << 20
+
     private let logger = Logger(subsystem: FocusCore.filterExtensionBundleIdentifier, category: "filter")
     private var configurationObservation: NSKeyValueObservation?
     private let lockStore = LockStore()
+    /// 集中していないあいだに通した、ブロック対象のホストへの通信です。集中が始まったら切ります。
+    private let watchedFlows = OSAllocatedUnfairLock(uncheckedState: WatchedFlows<NEFilterSocketFlow>())
 
     // MARK: - 開始・停止
 
@@ -64,11 +71,20 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             logger.debug("通信を遮断しました: \(description.hostname ?? "（ホスト名なし）", privacy: .public)")
             return .drop()
         case let .inspectOutboundData(peekBytes):
+            // 受信側も通信フィルタを通し、SNI で見張り付きにしたときに切れるようにする
             return .filterDataVerdict(
-                withFilterInbound: false,
-                peekInboundBytes: 0,
+                withFilterInbound: true,
+                peekInboundBytes: 1,
                 filterOutbound: true,
                 peekOutboundBytes: peekBytes
+            )
+        case let .watch(host):
+            watch(socketFlow, host: host)
+            return .filterDataVerdict(
+                withFilterInbound: true,
+                peekInboundBytes: 1,
+                filterOutbound: true,
+                peekOutboundBytes: 1
             )
         }
     }
@@ -78,6 +94,9 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         readBytesStartOffset offset: Int,
         readBytes: Data
     ) -> NEFilterDataVerdict {
+        if let verdict = watchedVerdict(for: flow, readBytes: readBytes) {
+            return verdict
+        }
         // 判定は通信の先頭からのデータで行う。先頭以外が来るのは想定外なので通す
         guard offset == 0, let policy = SharedPolicy.current else { return .allow() }
 
@@ -90,11 +109,66 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         case let .needMoreData(peekBytes):
             // まだ何も通さずに、もっと覗く
             return NEFilterDataVerdict(passBytes: 0, peekBytes: peekBytes)
+        case let .watch(host):
+            if let socketFlow = flow as? NEFilterSocketFlow {
+                watch(socketFlow, host: host)
+            }
+            return Self.passAndWatch(readBytes)
         }
     }
 
+    override func handleInboundData(
+        from flow: NEFilterFlow,
+        readBytesStartOffset offset: Int,
+        readBytes: Data
+    ) -> NEFilterDataVerdict {
+        watchedVerdict(for: flow, readBytes: readBytes) ?? .allow()
+    }
+
     override func handleOutboundDataComplete(for flow: NEFilterFlow) -> NEFilterDataVerdict {
-        .allow()
+        unwatch(flow)
+        return .allow()
+    }
+
+    override func handleInboundDataComplete(for flow: NEFilterFlow) -> NEFilterDataVerdict {
+        unwatch(flow)
+        return .allow()
+    }
+
+    // MARK: - 見張っている通信
+
+    private func watch(_ flow: NEFilterSocketFlow, host: String) {
+        watchedFlows.withLockUnchecked { $0.watch(flow.identifier, flow: flow, host: host) }
+    }
+
+    private func unwatch(_ flow: NEFilterFlow) {
+        watchedFlows.withLockUnchecked { $0.remove(flow.identifier) }
+    }
+
+    /// 見張っている通信なら、集中中は切り、そうでなければまとめて通します。見張っていなければ nil です。
+    private func watchedVerdict(for flow: NEFilterFlow, readBytes: Data) -> NEFilterDataVerdict? {
+        guard let host = watchedFlows.withLockUnchecked({ $0.host(of: flow.identifier) }) else { return nil }
+        if SharedPolicy.current?.shouldBlock(host: host, at: Date()) == true {
+            unwatch(flow)
+            logger.debug("見張っていた通信を遮断しました: \(host, privacy: .public)")
+            return .drop()
+        }
+        return Self.passAndWatch(readBytes)
+    }
+
+    /// 覗いたデータと、その先の一定量をまとめて通し、また覗けるようにします。
+    private static func passAndWatch(_ readBytes: Data) -> NEFilterDataVerdict {
+        NEFilterDataVerdict(passBytes: readBytes.count + watchPassBytes, peekBytes: 1)
+    }
+
+    /// 集中が始まったら、見張っている通信のうちブロック対象のものをその場で切ります。
+    private func cutWatchedFlows(policy: FilterPolicy) {
+        let flows = watchedFlows.withLockUnchecked { $0.removeFlowsToCut(policy: policy, at: Date()) }
+        guard !flows.isEmpty else { return }
+        for flow in flows {
+            update(flow, using: .drop(), for: .any)
+        }
+        logger.info("集中を始める前からあった通信を \(flows.count, privacy: .public) 件切りました")
     }
 
     // MARK: - 設定
@@ -121,7 +195,9 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             logger.notice("ロック中のため、ブロックをゆるめる変更を無視しました")
         }
 
-        SharedPolicy.current = result.config.makePolicy()
+        let policy = result.config.makePolicy()
+        SharedPolicy.current = policy
+        cutWatchedFlows(policy: policy)
         logger.info("設定を読み込みました（ルール \(result.config.rules.count, privacy: .public) 件、集中中: \(result.config.session != nil, privacy: .public)、ロック: \(result.lock != nil, privacy: .public)）")
     }
 

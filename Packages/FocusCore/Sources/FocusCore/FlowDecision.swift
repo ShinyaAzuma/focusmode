@@ -27,6 +27,8 @@ public enum NewFlowDecision: Equatable, Sendable {
     case drop
     /// 送信データの先頭を指定したバイト数まで覗いてから判定します。
     case inspectOutboundData(peekBytes: Int)
+    /// 今は通しますが、集中が始まったらすぐ切れるように見張ります。
+    case watch(host: String)
 }
 
 /// 覗いた送信データからの判定です。
@@ -35,6 +37,8 @@ public enum OutboundDataDecision: Equatable, Sendable {
     case drop
     /// まだ判定できないため、指定したバイト数まで覗きます。
     case needMoreData(peekBytes: Int)
+    /// 今は通しますが、集中が始まったらすぐ切れるように見張ります。
+    case watch(host: String)
 }
 
 extension FilterPolicy {
@@ -51,20 +55,21 @@ extension FilterPolicy {
     /// - DNS（ポート 53）は判定せずに通します。名前解決の判定は DNS プロキシが行います。
     ///   macOS は名前解決の通信に引こうとしている名前を付けて渡すため、ここで落とすと
     ///   DNS プロキシに届かず、その通り道がセッション後も止まったまま残ります。
-    /// - ホスト名がわかれば、ルールで判定します。
-    /// - ホスト名がわからない UDP 443（QUIC）は落とします。ブラウザは TCP に切り替えるため、SNI で判定できるようになります。
-    /// - ホスト名がわからない TCP は、送信データの先頭（ClientHello）を覗いて判定します。
+    /// - ホスト名がわかれば、ルールで判定します。集中していなければ、ルールに一致する通信は見張り付きで通します。
+    ///   ブラウザは接続を長く使い回すため、集中が始まったときに切れるようにしておきます。
+    /// - ホスト名がわからない UDP 443（QUIC）は、集中中なら落とします。ブラウザは TCP に切り替えるため、SNI で判定できるようになります。
+    /// - ホスト名がわからない TCP は、送信データの先頭（ClientHello）を覗いて判定します。集中していなくても覗きます。
     public func decision(for flow: FlowDescription, at now: Date) -> NewFlowDecision {
-        guard isActive(at: now) else { return .allow }
-        if flow.remotePort == Self.dnsPort { return .allow }
+        guard hasRules, flow.remotePort != Self.dnsPort else { return .allow }
+        let active = isActive(at: now)
 
         if let hostname = flow.hostname, !hostname.isEmpty {
-            return shouldBlock(host: hostname, at: now) ? .drop : .allow
+            return decision(forHost: hostname, active: active)
         }
 
         switch flow.transport {
         case .udp where flow.remotePort == Self.quicPort:
-            return .drop
+            return active ? .drop : .allow
         case .tcp:
             return .inspectOutboundData(peekBytes: Self.initialPeekBytes)
         case .udp, .other:
@@ -72,13 +77,17 @@ extension FilterPolicy {
         }
     }
 
+    private func decision(forHost host: String, active: Bool) -> NewFlowDecision {
+        guard matchesRules(host: host) else { return .allow }
+        return active ? .drop : .watch(host: host)
+    }
+
     /// 覗いた送信データ（通信の先頭から）で判定します。
     public func decision(forOutboundData bytes: some Collection<UInt8>, at now: Date) -> OutboundDataDecision {
-        guard isActive(at: now) else { return .allow }
-
         switch SNIParser.parse(bytes) {
         case let .serverName(host):
-            return shouldBlock(host: host, at: now) ? .drop : .allow
+            guard matchesRules(host: host) else { return .allow }
+            return isActive(at: now) ? .drop : .watch(host: host)
         case .needMoreData:
             guard bytes.count < Self.maxPeekBytes else { return .allow }
             return .needMoreData(peekBytes: min(bytes.count + Self.initialPeekBytes, Self.maxPeekBytes))
