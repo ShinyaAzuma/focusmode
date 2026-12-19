@@ -37,6 +37,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: focusmode
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
     entitlements:
@@ -68,6 +70,9 @@ targets:
       path: Filter/Info.plist
       properties:
         CFBundleDisplayName: focusmode フィルタ
+        # 版が上がらないと、アプリを更新しても動いている拡張が置き換わらない
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # System Extension は SYSX（製品タイプから決まる）
         CFBundlePackageType: $(PRODUCT_BUNDLE_PACKAGE_TYPE)
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
