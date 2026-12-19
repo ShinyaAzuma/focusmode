@@ -64,11 +64,37 @@ struct FlowDecisionTests {
         )
     }
 
-    @Test("集中していなければ、すべての通信を通す")
-    func notFocusing() {
-        #expect(policy.decision(for: .init(hostname: "www.youtube.com", transport: .tcp, remotePort: 443), at: after) == .allow)
-        #expect(policy.decision(for: .init(hostname: nil, transport: .udp, remotePort: 443), at: after) == .allow)
-        #expect(policy.decision(for: .init(hostname: nil, transport: .tcp, remotePort: 443), at: after) == .allow)
+    @Test("集中していなければ、ブロック対象のホストへの通信は見張り付きで通す")
+    func notFocusingWatchesBlockedHost() {
+        #expect(policy.decision(for: .init(hostname: "www.youtube.com", transport: .tcp, remotePort: 443), at: after) == .watch(host: "www.youtube.com"))
+        #expect(policy.decision(for: .init(hostname: "rr1---sn-x.googlevideo.com", transport: .udp, remotePort: 443), at: after) == .watch(host: "rr1---sn-x.googlevideo.com"))
+    }
+
+    @Test("集中していなければ、ブロック対象でない通信はそのまま通す")
+    func notFocusingAllowsOthers() {
+        #expect(policy.decision(for: .init(hostname: "www.google.com", transport: .tcp, remotePort: 443), at: after) == .allow)
+        #expect(policy.decision(for: .init(hostname: "www.youtube.com", transport: .udp, remotePort: 53), at: after) == .allow)
+    }
+
+    @Test("集中していなければ、ホスト名のわからない QUIC は、集中が始まったら切れるように見張る")
+    func notFocusingWatchesUnknownQUIC() {
+        // Chrome などは自前で名前解決するため、QUIC の通信にホスト名が付かないことがある
+        #expect(policy.decision(for: .init(hostname: nil, transport: .udp, remotePort: 443), at: after) == .watch(host: nil))
+    }
+
+    @Test("集中していなくても、ホスト名のわからない TCP は SNI を覗く")
+    func notFocusingInspectsUnknownTCP() {
+        #expect(
+            policy.decision(for: .init(hostname: nil, transport: .tcp, remotePort: 443), at: after)
+                == .inspectOutboundData(peekBytes: FilterPolicy.initialPeekBytes)
+        )
+    }
+
+    @Test("ルールが 1 件もなければ、集中していなくても何も覗かずに通す")
+    func noRules() {
+        let empty = FilterConfig(rules: [], session: nil).makePolicy()
+        #expect(empty.decision(for: .init(hostname: nil, transport: .tcp, remotePort: 443), at: after) == .allow)
+        #expect(empty.decision(for: .init(hostname: "www.youtube.com", transport: .tcp, remotePort: 443), at: after) == .allow)
     }
 
     // MARK: - 送信データ
@@ -118,8 +144,9 @@ struct FlowDecisionTests {
         #expect(policy.decision(forOutboundData: [0x16, 0x03, 0x01, 0x00, 0x00], at: during) == .allow)
     }
 
-    @Test("覗いている間に時間切れになったら通す")
-    func outboundAfterExpiry() {
-        #expect(policy.decision(forOutboundData: clientHello("www.youtube.com"), at: after) == .allow)
+    @Test("集中していなければ、SNI がブロック対象なら見張り付きで通す")
+    func outboundNotFocusing() {
+        #expect(policy.decision(forOutboundData: clientHello("www.youtube.com"), at: after) == .watch(host: "www.youtube.com"))
+        #expect(policy.decision(forOutboundData: clientHello("www.google.com"), at: after) == .allow)
     }
 }

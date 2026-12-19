@@ -109,4 +109,14 @@ public struct FilterPolicy: Sendable {
     public func shouldBlock(host: String, at now: Date) -> Bool {
         isActive(at: now) && matcher.matches(host: host)
     }
+
+    /// 集中しているかに関係なく、ホスト名がルールに一致するかを返します。
+    func matchesRules(host: String) -> Bool {
+        matcher.matches(host: host)
+    }
+
+    /// ルールが 1 件でもあるかを返します。
+    var hasRules: Bool {
+        !matcher.isEmpty
+    }
 }

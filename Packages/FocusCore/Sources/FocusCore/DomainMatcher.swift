@@ -24,6 +24,11 @@ public struct DomainMatcher: Sendable {
     /// 通信から得たホスト名がブロック対象かを返します。
     ///
     /// ホスト名として解釈できない値（IP アドレスの IPv6 表記など）は対象外として扱います。
+    /// ルールが 1 件もないかを返します。
+    public var isEmpty: Bool {
+        domainsAndSubdomains.isEmpty && subdomainsOnly.isEmpty
+    }
+
     public func matches(host: String) -> Bool {
         guard let host = try? DomainName.normalize(host) else { return false }
 
