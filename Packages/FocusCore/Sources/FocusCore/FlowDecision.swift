@@ -28,7 +28,8 @@ public enum NewFlowDecision: Equatable, Sendable {
     /// 送信データの先頭を指定したバイト数まで覗いてから判定します。
     case inspectOutboundData(peekBytes: Int)
     /// 今は通しますが、集中が始まったらすぐ切れるように見張ります。
-    case watch(host: String)
+    /// host が nil なら、ホスト名がわからないため、集中が始まったら無条件に切ります。
+    case watch(host: String?)
 }
 
 /// 覗いた送信データからの判定です。
@@ -58,6 +59,7 @@ extension FilterPolicy {
     /// - ホスト名がわかれば、ルールで判定します。集中していなければ、ルールに一致する通信は見張り付きで通します。
     ///   ブラウザは接続を長く使い回すため、集中が始まったときに切れるようにしておきます。
     /// - ホスト名がわからない UDP 443（QUIC）は、集中中なら落とします。ブラウザは TCP に切り替えるため、SNI で判定できるようになります。
+    ///   集中していなければ見張り付きで通し、集中が始まったら切ります。
     /// - ホスト名がわからない TCP は、送信データの先頭（ClientHello）を覗いて判定します。集中していなくても覗きます。
     public func decision(for flow: FlowDescription, at now: Date) -> NewFlowDecision {
         guard hasRules, flow.remotePort != Self.dnsPort else { return .allow }
@@ -69,7 +71,9 @@ extension FilterPolicy {
 
         switch flow.transport {
         case .udp where flow.remotePort == Self.quicPort:
-            return active ? .drop : .allow
+            // ホスト名も SNI もわからないため、集中が始まったら切れるようにだけしておく。
+            // 切られたブラウザは TCP でつなぎ直すので、そこで SNI で判定できる
+            return active ? .drop : .watch(host: nil)
         case .tcp:
             return .inspectOutboundData(peekBytes: Self.initialPeekBytes)
         case .udp, .other:

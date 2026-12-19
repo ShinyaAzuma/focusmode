@@ -137,7 +137,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
 
     // MARK: - 見張っている通信
 
-    private func watch(_ flow: NEFilterSocketFlow, host: String) {
+    private func watch(_ flow: NEFilterSocketFlow, host: String?) {
         watchedFlows.withLockUnchecked { $0.watch(flow.identifier, flow: flow, host: host) }
     }
 
@@ -147,10 +147,12 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
 
     /// 見張っている通信なら、集中中は切り、そうでなければまとめて通します。見張っていなければ nil です。
     private func watchedVerdict(for flow: NEFilterFlow, readBytes: Data) -> NEFilterDataVerdict? {
-        guard let host = watchedFlows.withLockUnchecked({ $0.host(of: flow.identifier) }) else { return nil }
-        if SharedPolicy.current?.shouldBlock(host: host, at: Date()) == true {
+        guard let policy = SharedPolicy.current,
+              let shouldCut = watchedFlows.withLockUnchecked({ $0.shouldCut(flow.identifier, policy: policy, at: Date()) })
+        else { return nil }
+        if shouldCut {
             unwatch(flow)
-            logger.debug("見張っていた通信を遮断しました: \(host, privacy: .public)")
+            logger.debug("見張っていた通信を遮断しました")
             return .drop()
         }
         return Self.passAndWatch(readBytes)

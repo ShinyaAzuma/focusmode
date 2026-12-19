@@ -70,11 +70,16 @@ struct FlowDecisionTests {
         #expect(policy.decision(for: .init(hostname: "rr1---sn-x.googlevideo.com", transport: .udp, remotePort: 443), at: after) == .watch(host: "rr1---sn-x.googlevideo.com"))
     }
 
-    @Test("集中していなければ、ブロック対象でない通信やホスト名のわからない QUIC はそのまま通す")
+    @Test("集中していなければ、ブロック対象でない通信はそのまま通す")
     func notFocusingAllowsOthers() {
         #expect(policy.decision(for: .init(hostname: "www.google.com", transport: .tcp, remotePort: 443), at: after) == .allow)
-        #expect(policy.decision(for: .init(hostname: nil, transport: .udp, remotePort: 443), at: after) == .allow)
         #expect(policy.decision(for: .init(hostname: "www.youtube.com", transport: .udp, remotePort: 53), at: after) == .allow)
+    }
+
+    @Test("集中していなければ、ホスト名のわからない QUIC は、集中が始まったら切れるように見張る")
+    func notFocusingWatchesUnknownQUIC() {
+        // Chrome などは自前で名前解決するため、QUIC の通信にホスト名が付かないことがある
+        #expect(policy.decision(for: .init(hostname: nil, transport: .udp, remotePort: 443), at: after) == .watch(host: nil))
     }
 
     @Test("集中していなくても、ホスト名のわからない TCP は SNI を覗く")
